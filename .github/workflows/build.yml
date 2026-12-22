@@ -689,10 +689,28 @@ jobs:
           include ':app'
           YKFILE13Z
 
-      - name: Set up Android SDK tools
-        uses: android-actions/setup-android@v3
-      - name: Install Android SDK
-        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+      - name: Use preinstalled Android SDK
+        shell: bash
+        run: |
+          set -e
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK" ]; then
+            SDK=/usr/local/lib/android/sdk
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          printf 'sdk.dir=%s\n' "$SDK" > local.properties
+          if [ -f "$SDK/platforms/android-35/android.jar" ] && [ -x "$SDK/build-tools/35.0.0/aapt2" ]; then
+            echo "Required Android SDK already installed."
+          else
+            MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+            test -x "$MANAGER"
+            set +o pipefail
+            yes | "$MANAGER" --sdk_root="$SDK" --licenses
+            "$MANAGER" --sdk_root="$SDK" --install "platforms;android-35" "build-tools;35.0.0"
+          fi
+          test -f "$SDK/platforms/android-35/android.jar"
+          test -x "$SDK/build-tools/35.0.0/aapt2"
       - name: Fetch and verify model
         run: gradle :app:prepareDetectorModel --no-daemon
       - name: Test real model inference
