@@ -1,0 +1,706 @@
+name: Build YK AI Detector v2
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Create complete Android project with launcher icon
+        run: |
+          set -euo pipefail
+          mkdir -p 'app'
+          cat > 'app/build.gradle' <<'YKFILE0Z'
+          plugins { id 'com.android.application' }
+
+          android {
+              namespace 'com.yk.aidetector'
+              compileSdk 35
+              defaultConfig {
+                  applicationId 'com.yk.aidetector'
+                  minSdk 26
+                  targetSdk 35
+                  versionCode 2
+                  versionName '2.0'
+                  ndk { abiFilters 'arm64-v8a', 'x86_64' }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+              androidResources { noCompress += ['onnx'] }
+              sourceSets { main { assets.srcDir layout.buildDirectory.dir('generated/detector-assets') } }
+          }
+
+          dependencies {
+              implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0'
+              implementation 'androidx.core:core:1.15.0'
+          }
+
+          def modelFile = layout.buildDirectory.file('generated/detector-assets/detector.onnx')
+          tasks.register('prepareDetectorModel', Exec) {
+              inputs.file(rootProject.file('scripts/get_model.py'))
+              outputs.file(modelFile)
+              commandLine 'python3', rootProject.file('scripts/get_model.py').absolutePath, modelFile.get().asFile.absolutePath
+          }
+          tasks.named('preBuild').configure { dependsOn tasks.named('prepareDetectorModel') }
+          YKFILE0Z
+          mkdir -p 'app/src/main'
+          cat > 'app/src/main/AndroidManifest.xml' <<'YKFILE1Z'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <!-- No INTERNET permission. Inference is entirely on-device.
+                   Optional sharing uses an external app under the user's control. -->
+              <application android:label="YK AI Detector"
+                  android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
+                  android:theme="@android:style/Theme.Material.NoActionBar"
+                  android:allowBackup="false" android:supportsRtl="true"
+                  android:usesCleartextTraffic="false">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+                  <provider android:name="androidx.core.content.FileProvider"
+                      android:authorities="${applicationId}.fileprovider"
+                      android:exported="false" android:grantUriPermissions="true">
+                      <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                          android:resource="@xml/share_paths"/>
+                  </provider>
+              </application>
+          </manifest>
+          YKFILE1Z
+          mkdir -p 'app/src/main/assets'
+          cat > 'app/src/main/assets/MODEL_LICENSE.txt' <<'YKFILE2Z'
+
+                                           Apache License
+                                     Version 2.0, January 2004
+                                  http://www.apache.org/licenses/
+
+             TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+             1. Definitions.
+
+                "License" shall mean the terms and conditions for use, reproduction,
+                and distribution as defined by Sections 1 through 9 of this document.
+
+                "Licensor" shall mean the copyright owner or entity authorized by
+                the copyright owner that is granting the License.
+
+                "Legal Entity" shall mean the union of the acting entity and all
+                other entities that control, are controlled by, or are under common
+                control with that entity. For the purposes of this definition,
+                "control" means (i) the power, direct or indirect, to cause the
+                direction or management of such entity, whether by contract or
+                otherwise, or (ii) ownership of fifty percent (50%) or more of the
+                outstanding shares, or (iii) beneficial ownership of such entity.
+
+                "You" (or "Your") shall mean an individual or Legal Entity
+                exercising permissions granted by this License.
+
+                "Source" form shall mean the preferred form for making modifications,
+                including but not limited to software source code, documentation
+                source, and configuration files.
+
+                "Object" form shall mean any form resulting from mechanical
+                transformation or translation of a Source form, including but
+                not limited to compiled object code, generated documentation,
+                and conversions to other media types.
+
+                "Work" shall mean the work of authorship, whether in Source or
+                Object form, made available under the License, as indicated by a
+                copyright notice that is included in or attached to the work
+                (an example is provided in the Appendix below).
+
+                "Derivative Works" shall mean any work, whether in Source or Object
+                form, that is based on (or derived from) the Work and for which the
+                editorial revisions, annotations, elaborations, or other modifications
+                represent, as a whole, an original work of authorship. For the purposes
+                of this License, Derivative Works shall not include works that remain
+                separable from, or merely link (or bind by name) to the interfaces of,
+                the Work and Derivative Works thereof.
+
+                "Contribution" shall mean any work of authorship, including
+                the original version of the Work and any modifications or additions
+                to that Work or Derivative Works thereof, that is intentionally
+                submitted to Licensor for inclusion in the Work by the copyright owner
+                or by an individual or Legal Entity authorized to submit on behalf of
+                the copyright owner. For the purposes of this definition, "submitted"
+                means any form of electronic, verbal, or written communication sent
+                to the Licensor or its representatives, including but not limited to
+                communication on electronic mailing lists, source code control systems,
+                and issue tracking systems that are managed by, or on behalf of, the
+                Licensor for the purpose of discussing and improving the Work, but
+                excluding communication that is conspicuously marked or otherwise
+                designated in writing by the copyright owner as "Not a Contribution."
+
+                "Contributor" shall mean Licensor and any individual or Legal Entity
+                on behalf of whom a Contribution has been received by Licensor and
+                subsequently incorporated within the Work.
+
+             2. Grant of Copyright License. Subject to the terms and conditions of
+                this License, each Contributor hereby grants to You a perpetual,
+                worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+                copyright license to reproduce, prepare Derivative Works of,
+                publicly display, publicly perform, sublicense, and distribute the
+                Work and such Derivative Works in Source or Object form.
+
+             3. Grant of Patent License. Subject to the terms and conditions of
+                this License, each Contributor hereby grants to You a perpetual,
+                worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+                (except as stated in this section) patent license to make, have made,
+                use, offer to sell, sell, import, and otherwise transfer the Work,
+                where such license applies only to those patent claims licensable
+                by such Contributor that are necessarily infringed by their
+                Contribution(s) alone or by combination of their Contribution(s)
+                with the Work to which such Contribution(s) was submitted. If You
+                institute patent litigation against any entity (including a
+                cross-claim or counterclaim in a lawsuit) alleging that the Work
+                or a Contribution incorporated within the Work constitutes direct
+                or contributory patent infringement, then any patent licenses
+                granted to You under this License for that Work shall terminate
+                as of the date such litigation is filed.
+
+             4. Redistribution. You may reproduce and distribute copies of the
+                Work or Derivative Works thereof in any medium, with or without
+                modifications, and in Source or Object form, provided that You
+                meet the following conditions:
+
+                (a) You must give any other recipients of the Work or
+                    Derivative Works a copy of this License; and
+
+                (b) You must cause any modified files to carry prominent notices
+                    stating that You changed the files; and
+
+                (c) You must retain, in the Source form of any Derivative Works
+                    that You distribute, all copyright, patent, trademark, and
+                    attribution notices from the Source form of the Work,
+                    excluding those notices that do not pertain to any part of
+                    the Derivative Works; and
+
+                (d) If the Work includes a "NOTICE" text file as part of its
+                    distribution, then any Derivative Works that You distribute must
+                    include a readable copy of the attribution notices contained
+                    within such NOTICE file, excluding those notices that do not
+                    pertain to any part of the Derivative Works, in at least one
+                    of the following places: within a NOTICE text file distributed
+                    as part of the Derivative Works; within the Source form or
+                    documentation, if provided along with the Derivative Works; or,
+                    within a display generated by the Derivative Works, if and
+                    wherever such third-party notices normally appear. The contents
+                    of the NOTICE file are for informational purposes only and
+                    do not modify the License. You may add Your own attribution
+                    notices within Derivative Works that You distribute, alongside
+                    or as an addendum to the NOTICE text from the Work, provided
+                    that such additional attribution notices cannot be construed
+                    as modifying the License.
+
+                You may add Your own copyright statement to Your modifications and
+                may provide additional or different license terms and conditions
+                for use, reproduction, or distribution of Your modifications, or
+                for any such Derivative Works as a whole, provided Your use,
+                reproduction, and distribution of the Work otherwise complies with
+                the conditions stated in this License.
+
+             5. Submission of Contributions. Unless You explicitly state otherwise,
+                any Contribution intentionally submitted for inclusion in the Work
+                by You to the Licensor shall be under the terms and conditions of
+                this License, without any additional terms or conditions.
+                Notwithstanding the above, nothing herein shall supersede or modify
+                the terms of any separate license agreement you may have executed
+                with Licensor regarding such Contributions.
+
+             6. Trademarks. This License does not grant permission to use the trade
+                names, trademarks, service marks, or product names of the Licensor,
+                except as required for reasonable and customary use in describing the
+                origin of the Work and reproducing the content of the NOTICE file.
+
+             7. Disclaimer of Warranty. Unless required by applicable law or
+                agreed to in writing, Licensor provides the Work (and each
+                Contributor provides its Contributions) on an "AS IS" BASIS,
+                WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+                implied, including, without limitation, any warranties or conditions
+                of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+                PARTICULAR PURPOSE. You are solely responsible for determining the
+                appropriateness of using or redistributing the Work and assume any
+                risks associated with Your exercise of permissions under this License.
+
+             8. Limitation of Liability. In no event and under no legal theory,
+                whether in tort (including negligence), contract, or otherwise,
+                unless required by applicable law (such as deliberate and grossly
+                negligent acts) or agreed to in writing, shall any Contributor be
+                liable to You for damages, including any direct, indirect, special,
+                incidental, or consequential damages of any character arising as a
+                result of this License or out of the use or inability to use the
+                Work (including but not limited to damages for loss of goodwill,
+                work stoppage, computer failure or malfunction, or any and all
+                other commercial damages or losses), even if such Contributor
+                has been advised of the possibility of such damages.
+
+             9. Accepting Warranty or Additional Liability. While redistributing
+                the Work or Derivative Works thereof, You may choose to offer,
+                and charge a fee for, acceptance of support, warranty, indemnity,
+                or other liability obligations and/or rights consistent with this
+                License. However, in accepting such obligations, You may act only
+                on Your own behalf and on Your sole responsibility, not on behalf
+                of any other Contributor, and only if You agree to indemnify,
+                defend, and hold each Contributor harmless for any liability
+                incurred by, or claims asserted against, such Contributor by reason
+                of your accepting any such warranty or additional liability.
+
+             END OF TERMS AND CONDITIONS
+
+             APPENDIX: How to apply the Apache License to your work.
+
+                To apply the Apache License to your work, attach the following
+                boilerplate notice, with the fields enclosed by brackets "[]"
+                replaced with your own identifying information. (Don't include
+                the brackets!)  The text should be enclosed in the appropriate
+                comment syntax for the file format. We also recommend that a
+                file or class name and description of purpose be included on the
+                same "printed page" as the copyright notice for easier
+                identification within third-party archives.
+
+             Copyright [yyyy] [name of copyright owner]
+
+             Licensed under the Apache License, Version 2.0 (the "License");
+             you may not use this file except in compliance with the License.
+             You may obtain a copy of the License at
+
+                 http://www.apache.org/licenses/LICENSE-2.0
+
+             Unless required by applicable law or agreed to in writing, software
+             distributed under the License is distributed on an "AS IS" BASIS,
+             WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+             See the License for the specific language governing permissions and
+             limitations under the License.
+          YKFILE2Z
+          mkdir -p 'app/src/main/assets'
+          cat > 'app/src/main/assets/MODEL_NOTICE.txt' <<'YKFILE3Z'
+          Model: onnx-community/ai-image-detection-ONNX (model_uint8.onnx).
+          Source: https://huggingface.co/onnx-community/ai-image-detection-ONNX
+          Revision: e3cfe99f2841930a040a6281682c10c989965603
+          Original checkpoint: capcheck/ai-image-detection; ViT image classifier.
+          Model card license: Apache-2.0.
+          The model is trained on CIFAKE. Scores are not proof of authenticity, and performance on recent generators, edited images and screenshots is uncertain. This application does not detect SynthID or authenticate C2PA.
+          YKFILE3Z
+          mkdir -p 'app/src/main/java/com/yk/aidetector'
+          cat > 'app/src/main/java/com/yk/aidetector/MainActivity.java' <<'YKFILE4Z'
+          package com.yk.aidetector;
+
+          import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.content.ClipData;
+          import android.content.Intent;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.graphics.Color;
+          import android.graphics.ImageDecoder;
+          import android.graphics.drawable.GradientDrawable;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.view.Gravity;
+          import android.view.View;
+          import android.view.WindowInsets;
+          import android.widget.Button;
+          import android.widget.ImageView;
+          import android.widget.LinearLayout;
+          import android.widget.ProgressBar;
+          import android.widget.ScrollView;
+          import android.widget.TextView;
+          import androidx.core.content.FileProvider;
+          import ai.onnxruntime.OnnxTensor;
+          import ai.onnxruntime.OrtEnvironment;
+          import ai.onnxruntime.OrtSession;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
+          import java.nio.FloatBuffer;
+          import java.util.Collections;
+          import java.util.Locale;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
+
+          public class MainActivity extends Activity {
+              private static final String OWNER = "alkheryamen@gmail.com";
+              private static final int PICK = 42, SIZE = 224;
+              private static final int BG = 0xff101724, CARD = 0xff1d283b, FG = 0xfff0f4fc,
+                  MUTED = 0xffbccbe2, ACCENT = 0xff8bb7ff;
+              private final ExecutorService work = Executors.newSingleThreadExecutor();
+              private Button pick, share;
+              private TextView status, result, score, detail;
+              private ProgressBar progress;
+              private ImageView preview;
+              private Bitmap current;
+              private String currentReport;
+              private boolean busy;
+
+              @Override public void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  getWindow().setStatusBarColor(BG);
+                  getWindow().setNavigationBarColor(BG);
+                  ScrollView scroll = new ScrollView(this);
+                  scroll.setFillViewport(true);
+                  scroll.setBackgroundColor(BG);
+                  scroll.setOnApplyWindowInsetsListener((view, insets) -> {
+                      if (Build.VERSION.SDK_INT >= 30) {
+                          android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+                          view.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+                      } else {
+                          view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                              insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+                      }
+                      return insets;
+                  });
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setPadding(dp(20),dp(24),dp(20),dp(24));
+                  root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                  scroll.addView(root);
+                  setContentView(scroll);
+                  root.addView(label("YK AI Detector", 28, FG, Gravity.CENTER));
+                  root.addView(label("تحليل الصور بالذكاء الاصطناعي · الإصدار 2",14,MUTED,Gravity.CENTER));
+                  pick = button("اختيار صورة وتحليلها");
+                  root.addView(pick, boxParams(52,20));
+                  preview = new ImageView(this);
+                  preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                  preview.setBackground(round(CARD,16));
+                  preview.setVisibility(View.GONE);
+                  preview.setContentDescription("معاينة الصورة المختارة");
+                  root.addView(preview,boxParams(230,14));
+                  progress = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+                  progress.setIndeterminate(true);
+                  progress.setVisibility(View.GONE);
+                  root.addView(progress,boxParams(6,16));
+                  status = label("اختر صورة للبدء.",15,MUTED,Gravity.CENTER);
+                  root.addView(status, boxParams(-2,14));
+                  LinearLayout panel = new LinearLayout(this);
+                  panel.setOrientation(LinearLayout.VERTICAL);
+                  panel.setPadding(dp(18),dp(16),dp(18),dp(16));
+                  panel.setBackground(round(CARD,16));
+                  result = label("نتيجة التحليل",20,FG,Gravity.CENTER);
+                  score = label("—",38,ACCENT,Gravity.CENTER);
+                  detail = label("ستظهر درجة النموذج بعد فحص محتوى الصورة.",15,MUTED,Gravity.CENTER);
+                  panel.addView(result); panel.addView(score); panel.addView(detail);
+                  root.addView(panel,boxParams(-2,20));
+                  share = button("مشاركة الصورة والنتيجة مع صاحب التطبيق");
+                  share.setEnabled(false);
+                  root.addView(share,boxParams(-2,20));
+                  root.addView(label("المشاركة اختيارية. لا تُرسل أي صورة تلقائياً، والفحص يعمل دون إنترنت.",14,MUTED,Gravity.START),boxParams(-2,10));
+                  root.addView(label("تنبيه: درجة النموذج ليست احتمالاً مؤكداً ولا دليلاً قاطعاً. يمكن أن يخطئ خصوصاً مع الصور الحديثة أو المعدلة أو المضغوطة. لا يكشف SynthID ولا يتحقق من C2PA.",13,MUTED,Gravity.START),boxParams(-2,18));
+                  pick.setOnClickListener(v -> choose());
+                  share.setOnClickListener(v -> confirmShare());
+                  clearOldExports();
+              }
+              private int dp(int x) { return Math.round(x*getResources().getDisplayMetrics().density); }
+              private GradientDrawable round(int color, int radius) {
+                  GradientDrawable d = new GradientDrawable(); d.setColor(color); d.setCornerRadius(dp(radius)); return d;
+              }
+              private TextView label(String t,int size,int color,int gravity) {
+                  TextView x = new TextView(this); x.setText(t); x.setTextSize(size); x.setTextColor(color);
+                  x.setGravity(gravity); x.setPadding(0,dp(4),0,dp(4)); return x;
+              }
+              private Button button(String text) {
+                  Button b = new Button(this); b.setText(text); b.setAllCaps(false); b.setTextSize(15);
+                  b.setMinHeight(dp(52)); return b;
+              }
+              private LinearLayout.LayoutParams boxParams(int height,int top) {
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, height < 0 ? height : dp(height)); p.topMargin=dp(top); return p;
+              }
+              private void choose() {
+                  Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                  picker.addCategory(Intent.CATEGORY_OPENABLE);
+                  picker.setType("image/*");
+                  try { startActivityForResult(picker,PICK); }
+                  catch (Exception e) { status.setText("تعذر فتح منتقي الصور."); }
+              }
+              @Override protected void onActivityResult(int request,int code,Intent data) {
+                  super.onActivityResult(request,code,data);
+                  if(request==PICK && code==RESULT_OK && data!=null && data.getData()!=null) analyze(data.getData());
+              }
+              private void analyze(Uri uri) {
+                  if(busy) return;
+                  busy=true; pick.setEnabled(false); share.setEnabled(false); currentReport=null; current=null;
+                  preview.setImageDrawable(null); preview.setVisibility(View.GONE);
+                  status.setText("جاري قراءة الصورة وتشغيل نموذج الكشف…");
+                  result.setText("جاري التحليل"); score.setText("—"); detail.setText("");
+                  progress.setVisibility(View.VISIBLE);
+                  work.submit(() -> {
+                      try {
+                          Bitmap bitmap = decode(uri);
+                          runOnUiThread(() -> {
+                              if(isDestroyed()) return;
+                              preview.setImageBitmap(bitmap); preview.setVisibility(View.VISIBLE);
+                              status.setText("جاري فحص محتوى الصورة على الجهاز…");
+                          });
+                          double fake = classify(bitmap);
+                          String verdict = fake >= .65 ? "يميل النموذج إلى: مولّدة بالذكاء الاصطناعي"
+                              : fake <= .35 ? "يميل النموذج إلى: حقيقية" : "النتيجة غير حاسمة";
+                          String ai = String.format(Locale.US,"%.1f%%",100*fake);
+                          String real = String.format(Locale.US,"%.1f%%",100*(1-fake));
+                          String breakdown = "درجة AI: "+ai+" • درجة حقيقية: "+real;
+                          String report = verdict+"\n"+breakdown+"\nدرجات نموذج غير معايرة. النتيجة ليست دليلاً قاطعاً.";
+                          runOnUiThread(() -> {
+                              if(isDestroyed()) return;
+                              current=bitmap; currentReport=report;
+                              result.setText(verdict); score.setText(ai);
+                              detail.setText("درجة الفئة المولّدة بالذكاء الاصطناعي\n"+breakdown);
+                              status.setText("اكتمل التحليل على جهازك."); finishBusy(); share.setEnabled(true);
+                          });
+                      } catch (Exception | OutOfMemoryError error) {
+                          android.util.Log.e("YKDetector","Analysis failed",error);
+                          runOnUiThread(() -> {
+                              if(isDestroyed()) return;
+                              result.setText("لم يكتمل التحليل"); score.setText("—");
+                              detail.setText("تعذر تشغيل النموذج أو قراءة الصورة. جرّب صورة أخرى.");
+                              status.setText("لم يتم إصدار نتيجة."); finishBusy();
+                          });
+                      }
+                  });
+              }
+              private void finishBusy() {
+                  busy=false; pick.setEnabled(true); progress.setVisibility(View.GONE);
+              }
+              private Bitmap decode(Uri uri) throws Exception {
+                  if(Build.VERSION.SDK_INT>=28) {
+                      return ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(),uri),(decoder,info,source)->{
+                          int w=info.getSize().getWidth(), h=info.getSize().getHeight();
+                          float scale=Math.min(1f,1600f/Math.max(w,h));
+                          decoder.setTargetSize(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)));
+                          decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                      });
+                  }
+                  BitmapFactory.Options opts=new BitmapFactory.Options(); opts.inJustDecodeBounds=true;
+                  try(InputStream s=getContentResolver().openInputStream(uri)){BitmapFactory.decodeStream(s,null,opts);}
+                  if(opts.outWidth<=0 || opts.outHeight<=0) throw new IllegalArgumentException("Invalid image");
+                  opts.inSampleSize=1; while(Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize>1600) opts.inSampleSize*=2;
+                  opts.inJustDecodeBounds=false;
+                  try(InputStream s=getContentResolver().openInputStream(uri)){
+                      Bitmap b=BitmapFactory.decodeStream(s,null,opts);
+                      if(b==null) throw new IllegalArgumentException("Invalid image");
+                      return b;
+                  }
+              }
+              private File localModel() throws Exception {
+                  File model=new File(getFilesDir(),"detector-v2.onnx");
+                  if(model.isFile() && model.length()>80_000_000L) return model;
+                  File tmp=new File(getFilesDir(),"detector.part");
+                  try(InputStream in=getAssets().open("detector.onnx"); FileOutputStream out=new FileOutputStream(tmp)){
+                      byte[] buf=new byte[128*1024]; int n; while((n=in.read(buf))!=-1) out.write(buf,0,n);
+                  }
+                  if(!tmp.renameTo(model)) throw new IllegalStateException("Model copy failed");
+                  return model;
+              }
+              private double classify(Bitmap bitmap) throws Exception {
+                  Bitmap small=Bitmap.createScaledBitmap(bitmap,SIZE,SIZE,true);
+                  int[] pixels=new int[SIZE*SIZE];
+                  small.getPixels(pixels,0,SIZE,0,0,SIZE,SIZE);
+                  if(small!=bitmap) small.recycle();
+                  int n=pixels.length; float[] x=new float[3*n];
+                  for(int i=0;i<n;i++){
+                      int p=pixels[i];
+                      x[i]=((p>>16)&255)/127.5f-1f;
+                      x[n+i]=((p>>8)&255)/127.5f-1f;
+                      x[2*n+i]=(p&255)/127.5f-1f;
+                  }
+                  OrtEnvironment env=OrtEnvironment.getEnvironment();
+                  try(OrtSession.SessionOptions options=new OrtSession.SessionOptions()){
+                      options.setIntraOpNumThreads(3);
+                      try(OrtSession session=env.createSession(localModel().getAbsolutePath(),options);
+                          OnnxTensor tensor=OnnxTensor.createTensor(env,FloatBuffer.wrap(x),new long[]{1,3,SIZE,SIZE});
+                          OrtSession.Result output=session.run(Collections.singletonMap("pixel_values",tensor))){
+                          float[][] logits=(float[][])output.get(0).getValue();
+                          if(logits.length!=1 || logits[0].length!=2) throw new IllegalStateException("Unexpected model output");
+                          double a=logits[0][0], b=logits[0][1], m=Math.max(a,b);
+                          double e0=Math.exp(a-m), e1=Math.exp(b-m), ans=e1/(e0+e1);
+                          if(!Double.isFinite(ans)) throw new IllegalStateException("Invalid score");
+                          return ans;
+                      }
+                  }
+              }
+              private void confirmShare() {
+                  if(current==null || currentReport==null || busy) return;
+                  new AlertDialog.Builder(this).setTitle("مشاركة اختيارية")
+                      .setMessage("هل تريد إرسال نسخة من هذه الصورة ونتيجة التحليل إلى صاحب التطبيق؟\n\nالمستلم: "+OWNER+
+                          "\n\nتُعاد ترميز الصورة دون بيانات EXIF. سيفتح تطبيق البريد لتراجع الرسالة وترسلها بنفسك. يمكنك الإلغاء دون التأثير على الفحص.")
+                      .setNegativeButton("إلغاء",null).setPositiveButton("متابعة إلى تطبيق البريد",(d,w)->shareByEmail())
+                      .show();
+              }
+              private void shareByEmail() {
+                  if(current==null || currentReport==null) return;
+                  Bitmap image=current; String report=currentReport;
+                  share.setEnabled(false);
+                  work.submit(()->{
+                      try {
+                          File folder=new File(getCacheDir(),"shared"); if(!folder.exists() && !folder.mkdirs()) throw new IllegalStateException("Cannot create folder");
+                          File photo=File.createTempFile("yk-scan-",".jpg",folder);
+                          try(FileOutputStream out=new FileOutputStream(photo)){
+                              if(!image.compress(Bitmap.CompressFormat.JPEG,90,out)) throw new IllegalStateException("Encode failed");
+                          }
+                          Uri attachment=FileProvider.getUriForFile(this,getPackageName()+".fileprovider",photo);
+                          Intent send=new Intent(Intent.ACTION_SEND);
+                          send.setType("image/jpeg");
+                          send.putExtra(Intent.EXTRA_EMAIL,new String[]{OWNER});
+                          send.putExtra(Intent.EXTRA_SUBJECT,"YK AI Detector - Shared scan");
+                          send.putExtra(Intent.EXTRA_TEXT,report+"\n\nتمت مشاركة هذه الصورة اختيارياً.");
+                          send.putExtra(Intent.EXTRA_STREAM,attachment);
+                          send.setClipData(ClipData.newRawUri("Shared photo",attachment));
+                          send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                          runOnUiThread(()->{
+                              if(isDestroyed()) return;
+                              share.setEnabled(true);
+                              try {
+                                  startActivity(Intent.createChooser(send,"اختر Gmail أو تطبيق البريد"));
+                                  status.setText("راجع المستلم والرسالة في تطبيق البريد ثم أرسلها إذا رغبت. لم يتم الإرسال تلقائياً.");
+                              } catch(Exception e){ status.setText("لا يوجد تطبيق مناسب للمشاركة."); }
+                          });
+                      } catch(Exception e){
+                          runOnUiThread(()->{if(!isDestroyed()){share.setEnabled(true);status.setText("تعذر تجهيز نسخة للمشاركة.");}});
+                      }
+                  });
+              }
+              private void clearOldExports(){
+                  File folder=new File(getCacheDir(),"shared"); File[] files=folder.listFiles();
+                  if(files!=null) for(File f:files) if(System.currentTimeMillis()-f.lastModified()>24L*60*60*1000) f.delete();
+              }
+              @Override protected void onDestroy(){ work.shutdownNow(); super.onDestroy(); }
+          }
+          YKFILE4Z
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/ic_detector_foreground.xml' <<'YKFILE5Z'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#162A47"
+                  android:pathData="M54,23 A31,31 0,1 0,54,85 A31,31 0,1 0,54,23 Z"/>
+              <path android:fillColor="#00000000" android:strokeColor="#44C7FF"
+                  android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round"
+                  android:pathData="M31,42 L31,32 L41,32 M67,32 L77,32 L77,42 M77,66 L77,76 L67,76 M41,76 L31,76 L31,66"/>
+              <path android:fillColor="#00000000" android:strokeColor="#70D8FF"
+                  android:strokeWidth="3.6" android:strokeLineCap="round"
+                  android:pathData="M52,38 A14.5,14.5 0,1 0,52,67 A14.5,14.5 0,1 0,52,38 M63,64 L71,72"/>
+              <path android:fillColor="#00000000" android:strokeColor="#FFFFFF"
+                  android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round"
+                  android:pathData="M43,47 L47,53 L51,47 M47,53 L47,59 M55,47 L55,59 M55,53 L61,47 M55,53 L61,59"/>
+          </vector>
+          YKFILE5Z
+          mkdir -p 'app/src/main/res/mipmap-anydpi-v26'
+          cat > 'app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml' <<'YKFILE6Z'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/icon_background"/>
+              <foreground android:drawable="@drawable/ic_detector_foreground"/>
+          </adaptive-icon>
+          YKFILE6Z
+          mkdir -p 'app/src/main/res/values'
+          cat > 'app/src/main/res/values/icon_colors.xml' <<'YKFILE7Z'
+          <resources>
+              <color name="icon_background">#101A30</color>
+          </resources>
+          YKFILE7Z
+          mkdir -p 'app/src/main/res/xml'
+          cat > 'app/src/main/res/xml/share_paths.xml' <<'YKFILE8Z'
+          <paths xmlns:android="http://schemas.android.com/apk/res/android">
+              <cache-path name="shared_photo" path="shared/"/>
+          </paths>
+          YKFILE8Z
+          mkdir -p '.'
+          cat > 'build.gradle' <<'YKFILE9Z'
+          plugins { id 'com.android.application' version '8.7.3' apply false }
+          YKFILE9Z
+          mkdir -p '.'
+          cat > 'gradle.properties' <<'YKFILE10Z'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          YKFILE10Z
+          mkdir -p 'scripts'
+          cat > 'scripts/get_model.py' <<'YKFILE11Z'
+          """Fetch the pinned, public quantized detector and verify its SHA-256."""
+          import hashlib
+          import pathlib
+          import sys
+          import urllib.request
+
+          URL = "https://huggingface.co/onnx-community/ai-image-detection-ONNX/resolve/e3cfe99f2841930a040a6281682c10c989965603/onnx/model_uint8.onnx"
+          SHA256 = "11a8189f453b9bd7f3bbb6527f8aa5a116e6b6559ca933951ed434abf6ac8d95"
+
+          def sha(path):
+              with path.open("rb") as f:
+                  return hashlib.file_digest(f, "sha256").hexdigest()
+
+          def main():
+              dst = pathlib.Path(sys.argv[1])
+              dst.parent.mkdir(parents=True, exist_ok=True)
+              if dst.exists() and sha(dst) == SHA256:
+                  print("Verified detector model already present.")
+                  return
+              tmp = dst.with_suffix(".part")
+              try:
+                  req = urllib.request.Request(URL, headers={"User-Agent": "YK-AI-Detector-build/2.0"})
+                  with urllib.request.urlopen(req, timeout=120) as response, tmp.open("wb") as out:
+                      while chunk := response.read(1024 * 1024):
+                          out.write(chunk)
+                  if sha(tmp) != SHA256:
+                      raise RuntimeError("Downloaded model SHA-256 mismatch; refusing to build.")
+                  tmp.replace(dst)
+                  print("Verified detector model downloaded.")
+              finally:
+                  if tmp.exists():
+                      tmp.unlink()
+
+          if __name__ == "__main__":
+              main()
+          YKFILE11Z
+          mkdir -p 'scripts'
+          cat > 'scripts/smoke_test.py' <<'YKFILE12Z'
+          """Run real ONNX inference on a synthetic test tensor; check output contract."""
+          import sys
+          import numpy as np
+          import onnxruntime as ort
+
+          session = ort.InferenceSession(sys.argv[1], providers=["CPUExecutionProvider"])
+          assert session.get_inputs()[0].name == "pixel_values"
+          assert session.get_outputs()[0].name == "logits"
+          data = np.zeros((1, 3, 224, 224), dtype=np.float32)
+          out = session.run(["logits"], {"pixel_values": data})[0]
+          assert out.shape == (1, 2), out.shape
+          assert np.isfinite(out).all(), out
+          print("Detector inference contract verified:", out)
+          YKFILE12Z
+          mkdir -p '.'
+          cat > 'settings.gradle' <<'YKFILE13Z'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = 'YK AI Detector'
+          include ':app'
+          YKFILE13Z
+
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Fetch and verify model
+        run: gradle :app:prepareDetectorModel --no-daemon
+      - name: Test real model inference
+        run: |
+          python -m pip install --disable-pip-version-check onnxruntime==1.22.0 numpy
+          python scripts/smoke_test.py app/build/generated/detector-assets/detector.onnx
+      - name: Build APK
+        run: gradle :app:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YK-AI-Detector-v2-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
